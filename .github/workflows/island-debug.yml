@@ -41,14 +41,17 @@ jobs:
         run: |
           cd android/app/build/outputs/apk/debug
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify app-debug.apk
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging app-debug.apk | grep -F "package: name='dev.yzewe.rynet.debug'"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging app-debug.apk | grep -F "package: name='dev.yzewe.rynet.debug.v3'"
           unzip -l app-debug.apk | grep -F 'lib/arm64-v8a/librynet.so'
           sha256sum app-debug.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ryNet-Island-arm64-debug
+          name: ryNet-Island-v3-arm64-debug
           path: |
             android/app/build/outputs/apk/debug/app-debug.apk
             android/app/build/outputs/apk/debug/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
+      - name: Test compact timer formatting
+        working-directory: android
+        run: bash gradlew --no-daemon --no-configuration-cache :app:testDebugUnitTest --tests dev.yzewe.rynet.vpn.IslandDurationTest -x :app:buildCore
