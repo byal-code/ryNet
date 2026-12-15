@@ -117,13 +117,17 @@ class RynetService : VpnService() {
                 return
             }
             val l = live ?: return
-            val d = details(l)
-            val shown = "$d|${chipText(Settings.load(this@RynetService).liveChip, l)}|${failingLive === l}"
+            val settings = Settings.load(this@RynetService)
+            val timerOnly = !settings.notifyDetails && useIslandTimer(settings.liveChip)
+            val d = if (timerOnly) null else details(l)
+            val shown = "$d|${chipText(settings.liveChip, l)}|${failingLive === l}"
             if (shown != lastShown) {
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(connected = true, details = d))
                 lastShown = shown
             }
-            main.postDelayed(this, 2000)
+            val elapsed = System.currentTimeMillis() - l.since
+            val delay = if (timerOnly && elapsed >= 3_600_000L) 60_000L - elapsed % 60_000L else 2000L
+            main.postDelayed(this, delay)
         }
     }
     private val screen = object : android.content.BroadcastReceiver() {
@@ -1009,7 +1013,13 @@ class RynetService : VpnService() {
         reportWorked()
         reportMark = if (settings.sendLogs && settings.debugLog) SystemClock.elapsedRealtime() else 0L
         if (reportMark != 0L) main.postDelayed(report, REPORT_TICK_MS)
-        ticking = settings.notifyDetails || settings.requestsLiveUpdate(Build.VERSION.SDK_INT) && settings.liveChip in setOf(dev.yzewe.rynet.data.LiveChip.Ping, dev.yzewe.rynet.data.LiveChip.Traffic, dev.yzewe.rynet.data.LiveChip.Connections)
+        ticking = settings.notifyDetails || settings.requestsLiveUpdate(Build.VERSION.SDK_INT) && (
+            useIslandTimer(settings.liveChip) || settings.liveChip in setOf(
+                dev.yzewe.rynet.data.LiveChip.Ping,
+                dev.yzewe.rynet.data.LiveChip.Traffic,
+                dev.yzewe.rynet.data.LiveChip.Connections
+            )
+        )
         if ((ticking || settings.autoSelect) && !screenRegistered) {
             val f = android.content.IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
