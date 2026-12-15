@@ -302,6 +302,26 @@ internal fun RynetService.startInForeground(connected: Boolean, blocked: Boolean
     } else {
         startForeground(NOTIFICATION_ID, n)
     }
+    if (Build.VERSION.SDK_INT >= 36 && promoted && Settings.load(this).debugLog) {
+        val session = live
+        // The system assigns the promotion flag after the notification is posted.
+        main.postDelayed({
+            if (session != null && live === session && promoted && Settings.load(this).debugLog) {
+                runCatching {
+                    val posted = nm.activeNotifications.firstOrNull { it.id == NOTIFICATION_ID && it.tag == null }?.notification
+                    Diag.event(
+                        this,
+                        "live_update",
+                        "allowed" to nm.canPostPromotedNotifications(),
+                        "posted" to (posted != null),
+                        "eligible" to posted?.hasPromotableCharacteristics(),
+                        "promoted" to posted?.let { (it.flags and Notification.FLAG_PROMOTED_ONGOING) != 0 },
+                        "importance" to nm.getNotificationChannel(CHANNEL)?.importance
+                    )
+                }.onFailure { Diag.event(this, "live_update", "error" to it.javaClass.simpleName) }
+            }
+        }, 1000L)
+    }
 }
 
 internal fun RynetService.size(b: Long): String = when {
