@@ -61,8 +61,8 @@ android {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            applicationIdSuffix = ".debug.v3"
+            versionNameSuffix = "-island-v3"
         }
     }
 
