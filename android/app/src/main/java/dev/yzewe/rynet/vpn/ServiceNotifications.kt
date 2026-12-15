@@ -261,7 +261,11 @@ internal fun RynetService.notification(connected: Boolean, blocked: Boolean = fa
     promoted = connected && !blocked && settings.requestsLiveUpdate(Build.VERSION.SDK_INT)
     val chip = if (promoted && l != null) chipText(settings.liveChip, l) else null
     if (chip != null && Build.VERSION.SDK_INT >= 36) {
-        b.setShowWhen(false)
+        if (l != null && useIslandTimer(settings.liveChip)) {
+            b.setWhen(l.since).setUsesChronometer(true)
+        } else {
+            b.setShowWhen(false)
+        }
         b.setShortCriticalText(chip)
     } else if (connected && !blocked && l != null && l.since > 0) {
         b.setWhen(l.since).setUsesChronometer(true)
@@ -302,26 +306,6 @@ internal fun RynetService.startInForeground(connected: Boolean, blocked: Boolean
     } else {
         startForeground(NOTIFICATION_ID, n)
     }
-    if (Build.VERSION.SDK_INT >= 36 && promoted && Settings.load(this).debugLog) {
-        val session = live
-        // The system assigns the promotion flag after the notification is posted.
-        main.postDelayed({
-            if (session != null && live === session && promoted && Settings.load(this).debugLog) {
-                runCatching {
-                    val posted = nm.activeNotifications.firstOrNull { it.id == NOTIFICATION_ID && it.tag == null }?.notification
-                    Diag.event(
-                        this,
-                        "live_update",
-                        "allowed" to nm.canPostPromotedNotifications(),
-                        "posted" to (posted != null),
-                        "eligible" to posted?.hasPromotableCharacteristics(),
-                        "promoted" to posted?.let { (it.flags and Notification.FLAG_PROMOTED_ONGOING) != 0 },
-                        "importance" to nm.getNotificationChannel(CHANNEL)?.importance
-                    )
-                }.onFailure { Diag.event(this, "live_update", "error" to it.javaClass.simpleName) }
-            }
-        }, 1000L)
-    }
 }
 
 internal fun RynetService.size(b: Long): String = when {
@@ -335,8 +319,22 @@ internal fun RynetService.speed(bps: Long): String = size(bps) + getString(R.str
 
 private val FlagPair = Regex("[\\x{1F1E6}-\\x{1F1FF}]{2}")
 
+internal fun useIslandTimer(kind: dev.yzewe.rynet.data.LiveChip): Boolean =
+    Build.VERSION.SDK_INT >= 36 && kind == dev.yzewe.rynet.data.LiveChip.Timer &&
+        (Build.MANUFACTURER.equals("vivo", true) || Build.BRAND.equals("iQOO", true))
+
+internal fun islandDuration(elapsedMillis: Long): String {
+    val seconds = elapsedMillis.coerceAtLeast(0L) / 1000
+    val minutes = seconds / 60
+    return when {
+        minutes < 60 -> "%02d:%02d".format(java.util.Locale.ROOT, minutes, seconds % 60)
+        minutes < 6000 -> "%dh%02d".format(java.util.Locale.ROOT, minutes / 60, minutes % 60)
+        else -> "${minutes / 60}h"
+    }
+}
+
 internal fun RynetService.chipText(kind: dev.yzewe.rynet.data.LiveChip, l: RynetService.Live): String? = when (kind) {
-    dev.yzewe.rynet.data.LiveChip.Timer -> null
+    dev.yzewe.rynet.data.LiveChip.Timer -> if (useIslandTimer(kind) && l.since > 0) islandDuration(System.currentTimeMillis() - l.since) else null
     dev.yzewe.rynet.data.LiveChip.Flag -> FlagPair.find(l.title)?.value
     dev.yzewe.rynet.data.LiveChip.Ping -> lastPing?.takeIf { it > 0 }?.let { getString(R.string.notif_chip_ping, it) }
     dev.yzewe.rynet.data.LiveChip.Traffic -> coreStats()?.let { size(it.up + it.down) }
