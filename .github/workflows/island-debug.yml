@@ -1,0 +1,50 @@
+name: Island debug APK
+on:
+  push:
+    branches: [test/origin-island]
+permissions:
+  contents: read
+concurrency:
+  group: island-debug
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.repository == 'byal-code/ryNet'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK and NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37' 'build-tools;37.0.0' 'ndk;29.0.14206865'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Prepare Rust for ARM64
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          rustup default stable
+      - name: Build debug APK with Rust core
+        working-directory: android
+        run: |
+          sed -i '/^org.gradle.java.home=/d' gradle.properties
+          bash gradlew --no-daemon --no-configuration-cache --stacktrace :app:assembleDebug
+      - name: Verify package and signing
+        run: |
+          cd android/app/build/outputs/apk/debug
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify app-debug.apk
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging app-debug.apk | grep -F "package: name='dev.yzewe.rynet.debug'"
+          unzip -l app-debug.apk | grep -F 'lib/arm64-v8a/librynet.so'
+          sha256sum app-debug.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ryNet-Island-arm64-debug
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
