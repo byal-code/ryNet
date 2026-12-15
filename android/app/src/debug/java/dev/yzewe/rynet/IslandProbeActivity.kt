@@ -23,6 +23,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import dev.yzewe.rynet.vpn.RynetService
+import dev.yzewe.rynet.vpn.islandDuration
 
 // Debug source set only. No listener access, notification contents or network transport.
 class IslandProbeActivity : Activity() {
@@ -69,6 +70,12 @@ class IslandProbeActivity : Activity() {
         mode = state?.getString("mode") ?: "idle"
         started = state?.getLong("start") ?: started
         label("Разреши уведомления. После каждого теста выйди на главный экран на 10 с, вернись и отметь результат. Тест исчезнет через минуту. VPN не нужен.")
+        action("Открыть ryNet v3") {
+            generation++
+            nm.cancel(probeId)
+            mode = "service"
+            startActivity(Intent(this, dev.yzewe.rynet.ui.HomeActivity::class.java))
+        }
         action("Разрешить уведомления") {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -76,6 +83,7 @@ class IslandProbeActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 36) {
             action("Настройки Live Updates") { openSettings(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS) }
+            action("E · Время в островке · 60 секунд") { probe("E", true, true) }
             action("A · Таймер, обычный приоритет") { probe("A", true, false) }
             action("B · Текст, обычный приоритет") { probe("B", false, false) }
             action("C · Текст, низкий приоритет ryNet") { probe("C", false, true) }
@@ -91,7 +99,7 @@ class IslandProbeActivity : Activity() {
             snapshot("check")
         }
         action("Скопировать отчёт без содержимого уведомлений") {
-            val header = "Island v2 / " + Build.MANUFACTURER + " " + Build.MODEL + " / Android " + Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT + " / " + packageName + " / " + vendorMethods
+            val header = "Island v3 / " + Build.MANUFACTURER + " " + Build.MODEL + " / Android " + Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT + " / " + packageName + " / " + vendorMethods
             getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("ryNet", header + "\n" + rows.joinToString("\n")))
             Toast.makeText(this, "Отчёт скопирован", Toast.LENGTH_SHORT).show()
         }
@@ -160,6 +168,24 @@ class IslandProbeActivity : Activity() {
                     builder.addExtras(Bundle().apply { putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
                 }
             }
+            if (name == "E" && Build.VERSION.SDK_INT >= 36) {
+                val start = SystemClock.elapsedRealtime()
+                builder.setShortCriticalText(islandDuration(0L))
+                val refresh = object : Runnable {
+                    override fun run() {
+                        val elapsed = SystemClock.elapsedRealtime() - start
+                        if (token != generation || elapsed >= 60_000L) return
+                        runCatching {
+                            if (nm.activeNotifications.none { it.id == probeId && it.tag == null }) return
+                            builder.setShortCriticalText(islandDuration(elapsed))
+                            builder.setTimeoutAfter(60_000L - elapsed)
+                            nm.notify(probeId, builder.build())
+                            main.postDelayed(this, 2000L)
+                        }.onFailure { record("update_error=" + it.javaClass.simpleName) }
+                    }
+                }
+                main.postDelayed(refresh, 2000L)
+            }
             nm.notify(probeId, builder.build())
             record("posted_request " + channel)
             for (ms in listOf(1000L, 8000L)) main.postDelayed({ if (token == generation) snapshot("auto") }, ms)
@@ -175,7 +201,7 @@ class IslandProbeActivity : Activity() {
             for (id in listOf(probeId, RynetService.NOTIFICATION_ID, RynetService.PAUSE_ID)) {
                 val n = active.firstOrNull { it.id == id && it.tag == null }?.notification
                 if (n == null) {
-                    if (id == probeId && mode in listOf("A", "B", "C", "D") || id == RynetService.NOTIFICATION_ID && mode == "service") record("missing id=" + id)
+                    if (id == probeId && mode in listOf("A", "B", "C", "D", "E") || id == RynetService.NOTIFICATION_ID && mode == "service") record("missing id=" + id)
                     continue
                 }
                 val eligible = if (Build.VERSION.SDK_INT < 36) "n/a" else runCatching { n.hasPromotableCharacteristics().toString() }.getOrDefault("unknown")
